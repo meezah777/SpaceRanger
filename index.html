@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Void Raider</title>
+
+<script src="https://cdn.tailwindcss.com"></script>
+
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@400;500;600;700&display=swap');
+
+html, body {
+  margin:0; padding:0;
+  overflow:hidden;
+  height:100%;
+  background:#030812;
+}
+
+canvas { display:block; width:100%; height:100%; cursor:crosshair; }
+
+#ui-overlay {
+  position:absolute;
+  width:100%;
+  height:100%;
+  pointer-events:none;
+  font-family:'Orbitron', monospace;
+}
+
+.hud-panel {
+  background: rgba(10,15,30,0.8);
+  border:1px solid rgba(0,200,255,0.2);
+  border-radius:8px;
+  padding:10px;
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<div id="ui-overlay">
+  <div style="position:absolute;top:10px;left:10px;" class="hud-panel">
+    SCORE: <span id="hud-score">0</span><br>
+    LEVEL: <span id="hud-level">1</span>
+  </div>
+
+  <div style="position:absolute;top:10px;right:10px;" class="hud-panel">
+    LIVES: <span id="hud-lives">3</span><br>
+    EMP: <span id="hud-emp">⚡</span>
+  </div>
+</div>
+
+<script>
+// ================= CANVAS =================
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+function resize(){
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ================= STATE =================
+let gameState = 'playing';
+let score = 0;
+let level = 1;
+let lives = 3;
+let empCharges = 1;
+
+// ================= PLAYER =================
+const player = {
+  x: canvas.width/2,
+  y: canvas.height/2,
+  speed: 4,
+  radius: 16,
+  fireCooldown: 0
+};
+
+// ================= INPUT =================
+const keys = {};
+let mouseX=0, mouseY=0;
+let mouseDown=false;
+
+document.addEventListener('keydown', e=>{
+  keys[e.key.toLowerCase()] = true;
+});
+document.addEventListener('keyup', e=>{
+  keys[e.key.toLowerCase()] = false;
+});
+
+canvas.addEventListener('mousemove', e=>{
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+});
+
+canvas.addEventListener('mousedown', ()=>mouseDown=true);
+canvas.addEventListener('mouseup', ()=>mouseDown=false);
+
+// ================= ENTITIES =================
+let bullets = [];
+let enemies = [];
+
+// ================= SPAWN =================
+function spawnEnemy(){
+  enemies.push({
+    x: Math.random()*canvas.width,
+    y: -30,
+    speed: 1 + Math.random()*2,
+    radius: 16
+  });
+}
+setInterval(spawnEnemy, 1500);
+
+// ================= SHOOT =================
+function shoot(){
+  const dx = mouseX - player.x;
+  const dy = mouseY - player.y;
+  const d = Math.hypot(dx,dy)||1;
+
+  bullets.push({
+    x: player.x,
+    y: player.y,
+    vx: dx/d*10,
+    vy: dy/d*10
+  });
+}
+
+// ================= UPDATE =================
+function update(){
+  // movement
+  if(keys['w']) player.y -= player.speed;
+  if(keys['s']) player.y += player.speed;
+  if(keys['a']) player.x -= player.speed;
+  if(keys['d']) player.x += player.speed;
+
+  player.x = Math.max(player.radius, Math.min(canvas.width-player.radius, player.x));
+  player.y = Math.max(player.radius, Math.min(canvas.height-player.radius, player.y));
+
+  // shooting
+  player.fireCooldown--;
+  if(mouseDown && player.fireCooldown<=0){
+    shoot();
+    player.fireCooldown = 10;
+  }
+
+  // bullets
+  bullets.forEach(b=>{
+    b.x += b.vx;
+    b.y += b.vy;
+  });
+
+  bullets = bullets.filter(b=>b.x>0 && b.y>0 && b.x<canvas.width && b.y<canvas.height);
+
+  // enemies
+  enemies.forEach(e=>{
+    const dx = player.x - e.x;
+    const dy = player.y - e.y;
+    const d = Math.hypot(dx,dy)||1;
+    e.x += dx/d * e.speed;
+    e.y += dy/d * e.speed;
+  });
+
+  // collisions
+  enemies = enemies.filter(e=>{
+    const dx = player.x - e.x;
+    const dy = player.y - e.y;
+
+    if(Math.hypot(dx,dy) < player.radius + e.radius){
+      lives--;
+      if(lives<=0){
+        alert("Game Over. Score: "+score);
+        location.reload();
+      }
+      return false;
+    }
+    return true;
+  });
+
+  // bullet hits
+  bullets.forEach((b,bi)=>{
+    enemies.forEach((e,ei)=>{
+      if(Math.hypot(b.x-e.x, b.y-e.y) < e.radius){
+        enemies.splice(ei,1);
+        bullets.splice(bi,1);
+        score++;
+      }
+    });
+  });
+
+  // HUD
+  document.getElementById('hud-score').textContent = score;
+  document.getElementById('hud-level').textContent = level;
+  document.getElementById('hud-lives').textContent = lives;
+}
+
+// ================= DRAW =================
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  // player
+  ctx.fillStyle = "#00ccff";
+  ctx.beginPath();
+  ctx.arc(player.x,player.y,player.radius,0,Math.PI*2);
+  ctx.fill();
+
+  // bullets
+  ctx.fillStyle = "#ffdd00";
+  bullets.forEach(b=>{
+    ctx.beginPath();
+    ctx.arc(b.x,b.y,3,0,Math.PI*2);
+    ctx.fill();
+  });
+
+  // enemies
+  ctx.fillStyle = "#ff3355";
+  enemies.forEach(e=>{
+    ctx.beginPath();
+    ctx.arc(e.x,e.y,e.radius,0,Math.PI*2);
+    ctx.fill();
+  });
+}
+
+// ================= LOOP =================
+function loop(){
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+
+</body>
+</html>
